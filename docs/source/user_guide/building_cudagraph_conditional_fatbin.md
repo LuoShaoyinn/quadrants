@@ -1,6 +1,6 @@
 # Advanced: Building the CUDA graph conditional fatbin
 
-The `qd.graph.do_while` feature uses a tiny CUDA kernel that calls `cudaGraphSetConditional` (a device-side function from NVIDIA's `libcudadevrt.a`) to control CUDA graph conditional while nodes. These conditional nodes require SM 9.0+ (Hopper or later); on older GPUs, `qd.graph.do_while` falls back to a host-side loop automatically.
+The `qd.graph.do_while` feature uses a tiny CUDA kernel that calls `cudaGraphSetConditional` (a device-side function from NVIDIA's `libcudadevrt.a`) to control CUDA graph conditional while nodes. The default native path is enabled on SM 9.0+; this diagnosis branch also provides an explicit experimental SM 8.9 opt-in. Other configurations retain the host-side loop.
 
 There are three distinct phases:
 
@@ -9,6 +9,24 @@ There are three distinct phases:
 3. **Runtime** (end users) — The fatbins are loaded via `cuModuleLoadData`. No CUDA toolkit needed.
 
 This page documents phase 1: regenerating the pre-built fatbins.
+
+## Experimental SM 8.9 image
+
+The Ada image is generated separately so the existing SM90+ blobs remain
+unchanged. With CUDA 12.8 installed, run:
+
+```bash
+python scripts/build_sm89_condition_kernel_fatbin.py
+```
+
+This writes `quadrants/runtime/cuda/graph_do_while_cond_sm89_fatbin.h`.
+Rebuild Quadrants, then set `QD_ENABLE_SM89_CONDITIONAL_GRAPHS=1` before
+starting the simulator. Only the condition kernel uses this opt-in; native
+checkpoint IF gates and the other backends retain their existing behavior.
+An unset variable retains the original host loop for a matched comparison.
+This separate script requires only CUDA 12.8, not the CUDA 13.x toolkit used
+for the existing SM110 image. Regenerate both condition headers after editing
+their shared `.cu` source.
 
 ## When to regenerate
 

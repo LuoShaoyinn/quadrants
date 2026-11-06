@@ -1,10 +1,13 @@
 #include "quadrants/runtime/cuda/graph_manager.h"
 #include "quadrants/runtime/cuda/graph_do_while_cond_fatbin.h"
+#include "quadrants/runtime/cuda/graph_do_while_cond_sm89_fatbin.h"
 #include "quadrants/runtime/cuda/cuda_utils.h"
 #include "quadrants/rhi/cuda/cuda_context.h"
 
 #include <climits>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <vector>
 
 namespace quadrants::lang {
@@ -244,7 +247,9 @@ void GraphManager::ensure_condition_kernel_loaded() {
     return;
 
   int cc = CUDAContext::get_instance().get_compute_capability();
-  if (cc < 90) {
+  const char *sm89_opt_in = std::getenv("QD_ENABLE_SM89_CONDITIONAL_GRAPHS");
+  const bool enable_sm89 = cc == 89 && sm89_opt_in && std::strcmp(sm89_opt_in, "1") == 0;
+  if (cc < 90 && !enable_sm89) {
     QD_INFO(
         "CUDA graph conditional nodes require SM 9.0+, but this device is "
         "SM {}. Falling back to host-side do-while loop, which is slower.",
@@ -258,7 +263,13 @@ void GraphManager::ensure_condition_kernel_loaded() {
                 "Condition kernel fatbin table is empty -- regenerate with "
                 "scripts/build_condition_kernel_fatbin.py");
 
-  uint32_t ret = load_first_matching_fatbin(kConditionKernelFatbins, kConditionKernelFatbinCount, &cond_kernel_module_);
+  // Keep the shipped SM90+ images intact. The experimental Ada image is built
+  // separately with CUDA 12.8 and is only selected by the explicit opt-in.
+  uint32_t ret = enable_sm89
+                     ? load_first_matching_fatbin(kConditionKernelSm89Fatbins, kConditionKernelSm89FatbinCount,
+                                                 &cond_kernel_module_)
+                     : load_first_matching_fatbin(kConditionKernelFatbins, kConditionKernelFatbinCount,
+                                                 &cond_kernel_module_);
   QD_ERROR_IF(ret != CUDA_SUCCESS,
               "Failed to load graph_do_while condition kernel fatbin "
               "(CUDA error {}). This SM ({}) may not be included in the "
@@ -266,6 +277,9 @@ void GraphManager::ensure_condition_kernel_loaded() {
               ret, cc);
 
   driver.module_get_function(&cond_kernel_func_, cond_kernel_module_, "_qd_graph_do_while_cond");
+  if (enable_sm89) {
+    QD_INFO("Enabled experimental SM89 device-side graph_do_while condition kernel");
+  }
   QD_TRACE("Loaded graph_do_while condition kernel from pre-built fatbin");
 }
 

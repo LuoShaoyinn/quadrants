@@ -92,6 +92,12 @@ solve(x, counter)
 The argument to `qd.graph.do_while()` must reference a scalar `qd.i32` ndarray that the kernel can access - a bare kernel parameter (`qd.graph.do_while(counter)`), a [`@qd.data_oriented`](compound_types.md#qddata_oriented) member ndarray (`qd.graph.do_while(self.counter)`), or a [`@dataclasses.dataclass`](compound_types.md#dataclassesdataclass) parameter member (`qd.graph.do_while(params.counter)`). The loop body repeats while this value is non-zero.
 
 - On [CUDA SM 9.0+](https://developer.nvidia.com/cuda/gpus), this uses [CUDA conditional while nodes](https://developer.nvidia.com/blog/dynamic-control-flow-in-cuda-graphs-with-conditional-nodes/) - the entire iteration runs on the GPU with no host involvement.
+- This diagnosis branch also offers experimental SM 8.9 support for `graph.do_while`.
+  Set `QD_ENABLE_SM89_CONDITIONAL_GRAPHS=1` before starting Python to opt in.
+  It uses a separate condition kernel compiled with CUDA 12.8; unset the variable
+  to retain the original host loop for matched comparisons. This opt-in does not
+  enable the native checkpoint IF-gate path on SM 8.9, and does not affect ROCm.
+  Simulator behavior and performance must be validated before deploying it.
 - On older CUDA GPUs, AMDGPU, and non-GPU backends, it falls back to a host-side do-while loop (see the [backend support table](#backend-support)).
 
 ### Patterns
