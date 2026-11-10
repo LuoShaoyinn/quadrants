@@ -247,11 +247,11 @@ void GraphManager::ensure_condition_kernel_loaded() {
     return;
 
   int cc = CUDAContext::get_instance().get_compute_capability();
-  const char *sm89_opt_in = std::getenv("QD_ENABLE_SM89_CONDITIONAL_GRAPHS");
-  const bool enable_sm89 = cc == 89 && sm89_opt_in && std::strcmp(sm89_opt_in, "1") == 0;
+  const char *sm89_override = std::getenv("QD_ENABLE_SM89_CONDITIONAL_GRAPHS");
+  const bool enable_sm89 = cc == 89 && (!sm89_override || std::strcmp(sm89_override, "0") != 0);
   if (cc < 90 && !enable_sm89) {
     QD_INFO(
-        "CUDA graph conditional nodes require SM 9.0+, but this device is "
+        "Native CUDA graph conditions are unavailable or disabled for this device, "
         "SM {}. Falling back to host-side do-while loop, which is slower.",
         cc);
     return;
@@ -264,7 +264,7 @@ void GraphManager::ensure_condition_kernel_loaded() {
                 "scripts/build_condition_kernel_fatbin.py");
 
   // Keep the shipped SM90+ images intact. The experimental Ada image is built
-  // separately with CUDA 12.8 and is only selected by the explicit opt-in.
+  // separately with CUDA 12.8 and is selected by default on Ada unless disabled.
   uint32_t ret = enable_sm89
                      ? load_first_matching_fatbin(kConditionKernelSm89Fatbins, kConditionKernelSm89FatbinCount,
                                                  &cond_kernel_module_)
@@ -278,7 +278,7 @@ void GraphManager::ensure_condition_kernel_loaded() {
 
   driver.module_get_function(&cond_kernel_func_, cond_kernel_module_, "_qd_graph_do_while_cond");
   if (enable_sm89) {
-    QD_INFO("Enabled experimental SM89 device-side graph_do_while condition kernel");
+    QD_INFO("Enabled SM89 device-side graph_do_while condition kernel");
   }
   QD_TRACE("Loaded graph_do_while condition kernel from pre-built fatbin");
 }
