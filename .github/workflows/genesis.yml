@@ -34,8 +34,8 @@ jobs:
       pull-requests: read
 
     # The CI of Genesis runs on the runners of the Genesis repository, made available to this one through their
-    # runner group, and routes every call to the one runner labelled for them, where the calls of every repository
-    # queue in order while the other runner stays available to the Genesis CI.
+    # runner group. The calls of all the repositories other than Genesis share a single one of these runners, taking it
+    # in turn, oldest first, which requires the secrets passed on below.
     uses: Genesis-Embodied-AI/genesis-world/.github/workflows/production.yml@main
     with:
       quadrants_run_id: ${{ github.event.workflow_run.id }}
@@ -45,9 +45,8 @@ jobs:
       unit_tests_modes: '["1"]'
     secrets: inherit
 
-  # A 'workflow_run' job is not attached to the pull request that started it, so its outcome is published as a check
-  # on the commit under test. This is what makes it appear among the checks of that pull request, and therefore what
-  # allows requiring it before merging.
+  # A 'workflow_run' job is not attached to the pull request that started it. Publish a commit status so its outcome
+  # can be required before merging, without creating a standalone check that GitHub may group under another workflow.
   publish-check:
     name: genesis-publish_check
 
@@ -56,33 +55,32 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      checks: write
+      statuses: write
 
     steps:
-      - name: Publish PR check
+      - name: Publish PR status
         uses: actions/github-script@v8
         env:
           CHECK_NAME: Genesis Unit Tests & Benchmarks
           RESULT: ${{ needs.tests-and-benchmarks.result }}
+          IS_SKIPPED: ${{ needs.tests-and-benchmarks.outputs.is_skipped }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         with:
           script: |
             const isSuccess = process.env.RESULT === 'success';
-            await github.rest.checks.create({
+            const isSkipped = isSuccess && process.env.IS_SKIPPED === 'true';
+            await github.rest.repos.createCommitStatus({
               owner: context.repo.owner,
               repo: context.repo.repo,
-              head_sha: context.payload.workflow_run.head_sha,
-              name: process.env.CHECK_NAME,
-              status: 'completed',
-              conclusion: isSuccess ? 'success' : 'failure',
-              details_url: process.env.RUN_URL,
-              output: {
-                title: process.env.CHECK_NAME,
-                summary: isSuccess
-                  ? 'The Genesis unit tests and benchmarks pass with the wheel under test.'
-                  : `The Genesis unit tests or benchmarks fail with the wheel under test (${process.env.RESULT}).`,
-                text: `**[Full log](${process.env.RUN_URL})**`
-              }
+              sha: context.payload.workflow_run.head_sha,
+              context: process.env.CHECK_NAME,
+              state: isSuccess ? 'success' : 'failure',
+              target_url: process.env.RUN_URL,
+              description: isSkipped
+                ? 'PR closed before its wheel was built; tests skipped.'
+                : isSuccess
+                ? 'The Genesis unit tests and benchmarks pass with the wheel under test.'
+                : `Genesis unit tests or benchmarks failed (${process.env.RESULT}).`,
             });
 
   # The comparison is the one the CI of Genesis runs on its own pull requests, down to the tolerances, the baseline
@@ -91,12 +89,16 @@ jobs:
     name: genesis-benchmark_comparison
 
     needs: tests-and-benchmarks
+    # A closed pull request leaves no benchmark results to compare.
+    if: needs.tests-and-benchmarks.outputs.is_skipped != 'true'
 
     permissions:
       contents: read
       # To download the benchmark results of this very run.
       actions: read
+      # FIXME: Remove checks: write after genesis-world PR #3626 switches the shared workflow to commit statuses.
       checks: write
+      statuses: write
       pull-requests: write
 
     uses: Genesis-Embodied-AI/genesis-world/.github/workflows/alarm.yml@main
